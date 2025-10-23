@@ -1,0 +1,120 @@
+<!-- korean_news_classifier/web_app/templates/index.html -->
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>네이버 뉴스 카테고리 분류기</title>
+    <style>
+        body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', Dotum, sans-serif; margin: 20px; background-color: #f4f4f4; color: #333; line-height: 1.6; }
+        .container { max-width: 800px; margin: auto; background: #fff; padding: 20px 30px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        h1 { color: #0056b3; text-align: center; margin-bottom: 25px; }
+        p { text-align: center; color: #555; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #333; }
+        textarea { width: 100%; padding: 12px; margin-bottom: 20px; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; resize: vertical; min-height: 150px; font-size: 16px; transition: border-color 0.2s ease-in-out; }
+        textarea:focus { border-color: #007bff; outline: none; box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.25); }
+        button { background-color: #007bff; color: white; padding: 12px 20px; border: none; border-radius: 5px; cursor: pointer; font-size: 17px; font-weight: bold; width: 100%; transition: background-color 0.2s ease-in-out, transform 0.1s ease-in-out; }
+        button:hover { background-color: #0056b3; transform: translateY(-1px); }
+        button:active { transform: translateY(0); }
+        button:disabled { background-color: #cccccc; cursor: not-allowed; }
+        #result { margin-top: 30px; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px; background-color: #e9f0f8; text-align: center; }
+        #result p { margin: 10px 0; font-size: 18px; color: #0056b3; }
+        #predictedCategory { font-size: 20px; font-weight: bold; color: #28a745; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning-message { color: #ffc107; font-weight: bold; text-align: center; margin-top: 15px; padding: 10px; background-color: #fff3cd; border-radius: 5px; border: 1px solid #ffeeba; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>네이버 뉴스 카테고리 분류기 (NLP 모델)</h1>
+        <p>뉴스 제목 또는 내용을 입력하면 해당 뉴스의 카테고리를 예측해 드립니다.</p>
+
+        {% if not model_loaded %}
+        <div class="warning-message">
+            ⚠️ 모델 로드에 실패했습니다. 예측 기능을 사용할 수 없습니다. 관리자에게 문의하세요.
+        </div>
+        {% endif %}
+
+        <form id="predictionForm">
+            <label for="news_text">뉴스 내용 입력:</label>
+            <textarea id="news_text" name="news_text" placeholder="여기에 뉴스 기사의 제목이나 요약을 입력해주세요." {% if not model_loaded %}disabled{% endif %}></textarea>
+            <button type="submit" id="predictButton" {% if not model_loaded %}disabled{% endif %}>카테고리 예측</button>
+        </form>
+        <div id="result">
+            <p><strong>예측 결과:</strong></p>
+            <p id="predictedCategory">대기 중...</p>
+        </div>
+    </div>
+
+    <script>
+        // Jinja2 변수를 JavaScript 변수에 안전하게 할당
+        const isModelLoaded = {{ model_loaded | tojson }};
+
+        document.getElementById('predictionForm').addEventListener('submit', async function(event) {
+            event.preventDefault(); // 폼 제출의 기본 동작 방지
+
+            const newsText = document.getElementById('news_text').value;
+            const resultDiv = document.getElementById('result');
+            const predictedCategoryP = document.getElementById('predictedCategory');
+            const predictButton = document.getElementById('predictButton');
+            
+            // 모델이 로드되지 않았다면 예측 중단
+            if (!isModelLoaded) { // 직접 JavaScript 변수를 사용하여 비교
+                predictedCategoryP.innerHTML = '<span class="error">모델이 로드되지 않아 예측할 수 없습니다.</span>';
+                resultDiv.classList.add('error');
+                return;
+            }
+
+            predictedCategoryP.innerHTML = '분류 중...';
+            resultDiv.classList.remove('error'); // 이전 에러 메시지 스타일 제거
+
+            try {
+                predictButton.disabled = true; // 예측 중 버튼 비활성화
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: `news_text=${encodeURIComponent(newsText)}`
+                });
+
+                const data = await response.json();
+
+                if (response.ok) { // HTTP 상태 코드가 2xx인 경우
+                    predictedCategoryP.innerHTML = `<strong>${data.predicted_category_name}</strong> (ID: ${data.predicted_category_id})`;
+                    resultDiv.style.borderColor = '#28a745'; /* 성공 시 초록색 테두리 */
+                    predictedCategoryP.style.color = '#28a745';
+                } else {
+                    predictedCategoryP.innerHTML = `<span class="error">오류: ${data.error}</span>`;
+                    resultDiv.classList.add('error');
+                    resultDiv.style.borderColor = '#dc3545'; /* 실패 시 빨간색 테두리 */
+                    predictedCategoryP.style.color = '#dc3545';
+                }
+            } catch (error) {
+                console.error('Fetch error:', error);
+                predictedCategoryP.innerHTML = '<span class="error">네트워크 오류 또는 서버 응답 문제</span>';
+                resultDiv.classList.add('error');
+                resultDiv.style.borderColor = '#dc3545';
+                predictedCategoryP.style.color = '#dc3545';
+            } finally {
+                predictButton.disabled = false; // 예측 완료 후 버튼 활성화
+            }
+        });
+
+        // 초기 로드 시 모델 로드 여부에 따라 버튼 및 텍스트 영역 상태 설정
+        window.onload = function() {
+            const newsTextarea = document.getElementById('news_text');
+            const predictButton = document.getElementById('predictButton');
+
+            if (!isModelLoaded) { // 직접 JavaScript 변수를 사용하여 비교
+                newsTextarea.disabled = true;
+                predictButton.disabled = true;
+                document.getElementById('predictedCategory').innerHTML = '모델이 로드되지 않아 예측 기능을 사용할 수 없습니다.';
+            } else {
+                document.getElementById('predictedCategory').innerHTML = '뉴스 내용을 입력하고 예측 버튼을 눌러주세요.';
+            }
+        };
+    </script>
+</body>
+</html>
